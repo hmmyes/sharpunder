@@ -1,0 +1,295 @@
+{
+  "name": "Telegram to SharpXCH Betting",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ]
+      },
+      "id": "telegram-trigger",
+      "name": "Telegram Bot Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1,
+      "position": [
+        250,
+        300
+      ],
+      "webhookId": "telegram-betting-webhook"
+    },
+    {
+      "parameters": {
+        "functionCode": "// Telegram mesajından maç ismini al\nconst message = items[0].json.message.text;\n\n// Config dosyasından ayarları al\nconst config = {\n  bettingPercentage: 10,\n  betType: \"under3.5\"\n};\n\n// Maç ismini temizle\nconst matchName = message.trim();\n\nconsole.log('Received match:', matchName);\n\nreturn {\n  json: {\n    matchName: matchName,\n    chatId: items[0].json.message.chat.id,\n    messageId: items[0].json.message.message_id,\n    config: config\n  }\n};"
+      },
+      "id": "parse-message",
+      "name": "Parse Match Message",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [
+        450,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "🔍 Maç aranıyor: {{ $json.matchName }}"
+      },
+      "id": "notify-searching",
+      "name": "Notify Searching",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        650,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.config.sharpxchApiUrl || 'https://api.sharpxch.com' }}/auth/login",
+        "authentication": "none",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "username",
+              "value": "={{ $env.SHARPXCH_USERNAME }}"
+            },
+            {
+              "name": "password",
+              "value": "={{ $env.SHARPXCH_PASSWORD }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "sharpxch-login",
+      "name": "SharpXCH Login",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        650,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.config.sharpxchApiUrl || 'https://api.sharpxch.com' }}/matches/search",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "q",
+              "value": "={{ $node[\"Parse Match Message\"].json.matchName }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "search-match",
+      "name": "Search Match on SharpXCH",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        850,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.config.sharpxchApiUrl || 'https://api.sharpxch.com' }}/account/balance",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "id": "get-balance",
+      "name": "Get Account Balance",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1050,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Bahis miktarını hesapla\nconst balance = items[0].json.balance;\nconst bettingPercentage = items[0].json.config?.bettingPercentage || 10;\nconst matchData = items[0].json.matches?.[0];\n\nif (!matchData) {\n  throw new Error('Maç bulunamadı!');\n}\n\n// Bahis miktarını hesapla (kasa * yüzde / 100)\nconst betAmount = (balance * bettingPercentage) / 100;\n\n// Bahis tipini belirle (under 3.5 veya under 4.6)\nconst betType = items[0].json.config?.betType || 'under3.5';\n\n// Under 3.5 veya 4.6 için market ID'sini bul\nlet marketId;\nlet selection;\n\nif (betType === 'under3.5') {\n  marketId = matchData.markets?.find(m => m.name === 'Total Goals')?.id;\n  selection = 'Under 3.5';\n} else if (betType === 'under4.6') {\n  marketId = matchData.markets?.find(m => m.name === 'Total Goals')?.id;\n  selection = 'Under 4.6';\n}\n\nif (!marketId) {\n  throw new Error(`${betType} market bulunamadı!`);\n}\n\nconsole.log('Bet calculation:', {\n  balance,\n  bettingPercentage,\n  betAmount,\n  betType,\n  marketId\n});\n\nreturn {\n  json: {\n    matchId: matchData.id,\n    matchName: matchData.name,\n    marketId: marketId,\n    selection: selection,\n    betAmount: betAmount.toFixed(2),\n    odds: matchData.odds || 1.5,\n    chatId: items[0].json.chatId,\n    balance: balance\n  }\n};"
+      },
+      "id": "calculate-bet",
+      "name": "Calculate Bet Amount",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [
+        1250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.config.sharpxchApiUrl || 'https://api.sharpxch.com' }}/bets/place",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "matchId",
+              "value": "={{ $json.matchId }}"
+            },
+            {
+              "name": "marketId",
+              "value": "={{ $json.marketId }}"
+            },
+            {
+              "name": "selection",
+              "value": "={{ $json.selection }}"
+            },
+            {
+              "name": "amount",
+              "value": "={{ $json.betAmount }}"
+            },
+            {
+              "name": "type",
+              "value": "back"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "place-bet",
+      "name": "Place Bet on SharpXCH",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1450,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "✅ Bahis başarıyla açıldı!\n\n🏆 Maç: {{ $node[\"Calculate Bet Amount\"].json.matchName }}\n💰 Miktar: {{ $node[\"Calculate Bet Amount\"].json.betAmount }} TL\n📊 Bahis: {{ $node[\"Calculate Bet Amount\"].json.selection }} (Back)\n🎯 Oran: {{ $node[\"Calculate Bet Amount\"].json.odds }}\n💳 Kalan Bakiye: {{ $node[\"Calculate Bet Amount\"].json.balance - $node[\"Calculate Bet Amount\"].json.betAmount }} TL"
+      },
+      "id": "notify-success",
+      "name": "Notify Success",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1650,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "❌ Hata oluştu!\n\n{{ $json.error || 'Bilinmeyen hata' }}"
+      },
+      "id": "notify-error",
+      "name": "Notify Error",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1450,
+        500
+      ]
+    }
+  ],
+  "connections": {
+    "Telegram Bot Trigger": {
+      "main": [
+        [
+          {
+            "node": "Parse Match Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Match Message": {
+      "main": [
+        [
+          {
+            "node": "Notify Searching",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "SharpXCH Login",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SharpXCH Login": {
+      "main": [
+        [
+          {
+            "node": "Search Match on SharpXCH",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Match on SharpXCH": {
+      "main": [
+        [
+          {
+            "node": "Get Account Balance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Account Balance": {
+      "main": [
+        [
+          {
+            "node": "Calculate Bet Amount",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Bet Amount": {
+      "main": [
+        [
+          {
+            "node": "Place Bet on SharpXCH",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Place Bet on SharpXCH": {
+      "main": [
+        [
+          {
+            "node": "Notify Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 1,
+  "updatedAt": "2025-11-11T00:00:00.000Z",
+  "versionId": "1"
+}

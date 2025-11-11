@@ -1,0 +1,210 @@
+{
+  "name": "Telegram to SharpXCH Betting (Simple)",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ]
+      },
+      "id": "telegram-trigger",
+      "name": "Telegram Bot Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1,
+      "position": [
+        250,
+        300
+      ],
+      "webhookId": "telegram-betting-webhook",
+      "credentials": {
+        "telegramApi": {
+          "id": "1",
+          "name": "Telegram Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "functionCode": "// Telegram mesajından maç ismini al\nconst message = items[0].json.message.text;\nconst chatId = items[0].json.message.chat.id;\n\n// Maç ismini temizle\nconst matchName = message.trim();\n\n// Config'den yüzde ve tip ayarlarını al (opsiyonel)\n// Mesaj formatı: \"Fenerbahçe - Galatasaray\" veya \"Fenerbahçe - Galatasaray | 15 | under4.6\"\nlet bettingPercentage = null;\nlet betType = null;\n\nconst parts = matchName.split('|').map(p => p.trim());\n\nif (parts.length === 3) {\n  // Format: \"Maç | Yüzde | Tip\"\n  matchName = parts[0];\n  bettingPercentage = parseFloat(parts[1]);\n  betType = parts[2];\n} else if (parts.length === 2) {\n  // Format: \"Maç | Yüzde\"\n  matchName = parts[0];\n  bettingPercentage = parseFloat(parts[1]);\n}\n\nconsole.log('Received match:', matchName);\nif (bettingPercentage) console.log('Custom percentage:', bettingPercentage);\nif (betType) console.log('Custom bet type:', betType);\n\nconst payload = {\n  matchName: matchName\n};\n\nif (bettingPercentage) payload.bettingPercentage = bettingPercentage;\nif (betType) payload.betType = betType;\n\nreturn {\n  json: {\n    ...payload,\n    chatId: chatId\n  }\n};"
+      },
+      "id": "parse-message",
+      "name": "Parse Match Message",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [
+        450,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "🔍 Maç aranıyor: {{ $json.matchName }}\n📊 Ayarlar kontrol ediliyor..."
+      },
+      "id": "notify-searching",
+      "name": "Notify Searching",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        650,
+        200
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "1",
+          "name": "Telegram Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:3000/api/bet",
+        "authentication": "none",
+        "sendBody": true,
+        "contentType": "json",
+        "bodyParameters": {
+          "parameters": []
+        },
+        "jsonBody": "={{ JSON.stringify({\n  matchName: $json.matchName,\n  bettingPercentage: $json.bettingPercentage,\n  betType: $json.betType\n}) }}",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "call-betting-api",
+      "name": "Call Betting API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        650,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.success }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "check-success",
+      "name": "Check Success",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        850,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $node[\"Parse Match Message\"].json.chatId }}",
+        "text": "✅ Bahis başarıyla açıldı!\n\n🏆 Maç: {{ $json.data.matchName }}\n💰 Miktar: {{ $json.data.betAmount }} TL ({{ $json.data.percentage }}%)\n📊 Bahis: {{ $json.data.betType }} (Back)\n💳 Kalan Bakiye: {{ $json.data.remainingBalance }} TL\n\n⏰ {{ $json.timestamp }}"
+      },
+      "id": "notify-success",
+      "name": "Notify Success",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1050,
+        200
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "1",
+          "name": "Telegram Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $node[\"Parse Match Message\"].json.chatId }}",
+        "text": "❌ Bahis açılamadı!\n\n🚫 Hata: {{ $json.error || 'Bilinmeyen hata' }}\n\n⏰ {{ $json.timestamp }}"
+      },
+      "id": "notify-error",
+      "name": "Notify Error",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1050,
+        400
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "1",
+          "name": "Telegram Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Telegram Bot Trigger": {
+      "main": [
+        [
+          {
+            "node": "Parse Match Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Match Message": {
+      "main": [
+        [
+          {
+            "node": "Notify Searching",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Call Betting API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Betting API": {
+      "main": [
+        [
+          {
+            "node": "Check Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Success": {
+      "main": [
+        [
+          {
+            "node": "Notify Success",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 1,
+  "updatedAt": "2025-11-11T00:00:00.000Z",
+  "versionId": "1"
+}

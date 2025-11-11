@@ -1,0 +1,24 @@
+{
+  "bettingPercentage": 10,
+  "betType": "under3.5",
+  "sharpxchUrl": "https://sharpxch.com",
+  "sharpxchApiUrl": "https://api.sharpxch.com",
+  "telegram": {
+    "botToken": "YOUR_TELEGRAM_BOT_TOKEN_HERE"
+  },
+  "sharpxch": {
+    "username": "YOUR_SHARPXCH_USERNAME",
+    "password": "YOUR_SHARPXCH_PASSWORD",
+    "apiKey": "YOUR_SHARPXCH_API_KEY"
+  },
+  "betting": {
+    "minBetAmount": 1,
+    "maxBetAmount": 1000,
+    "defaultOdds": 1.5
+  },
+  "notifications": {
+    "enabled": true,
+    "notifyOnSuccess": true,
+    "notifyOnError": true
+  }
+}
